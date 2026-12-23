@@ -83,6 +83,10 @@ def _dump_prof(gpu):
             name = "s1 ci=%s h=%s co=%s" % (args[4], args[5], args[7])
         elif name == "conv3x3_s2_relu_kernel" and len(args) >= 8:
             name = "s2 ci=%s ih=%s co=%s" % (args[4], args[5], args[7])
+        elif name == "conv3x3_s1_relu_h8_kernel":
+            name = "s1h8 (8x8, perf2)"
+        elif name == "conv3x3_dil2_relu_tiled_kernel":
+            name = "dil2t (8x8 tiled, perf2)"
         acc[name] += ms.value; cnt[name] += 1
     Path(out).write_text(json.dumps({"kernels": {k: [round(acc[k], 3), cnt[k]] for k in sorted(acc, key=lambda k: -acc[k])}}, indent=1))
 

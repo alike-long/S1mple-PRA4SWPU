@@ -33,22 +33,29 @@ sys.path.insert(0, str(HERE.parent / "patches"))
 import hperf_patches as hp  # noqa: E402
 import host_trim  # noqa: E402
 import slim_entry  # noqa: E402
+import perf2_kernels as p2  # noqa: E402
 
 KERNEL_PATCH = {
     "s1g": hp.patch_s1g,
     "s2g": hp.patch_s2g,
     "mhsa40": hp.patch_mhsa40,
     "lin8": hp.patch_lin8,
+    "h8s1": p2.patch_h8s1,
+    "dil2t": p2.patch_dil2t,
+    "perf2": p2.patch_perf2,
 }
 KERNEL_TEXT = {
-    "s1g": hp.S1G_KERNEL,
-    "s2g": hp.S2G_KERNEL,
-    "mhsa40": hp.MHSA40_KERNEL,
-    "lin8": hp.LIN8_KERNEL,
+    "s1g": [hp.S1G_KERNEL],
+    "s2g": [hp.S2G_KERNEL],
+    "mhsa40": [hp.MHSA40_KERNEL],
+    "lin8": [hp.LIN8_KERNEL],
+    "h8s1": [p2.S1H8_KERNEL],
+    "dil2t": [p2.DIL2T_KERNEL],
+    "perf2": [p2.S1H8_KERNEL, p2.DIL2T_KERNEL],
 }
-ORDER = ["s1g", "s2g", "mhsa40", "lin8", "trim", "slim"]
-DEFAULT_SETS = ["s1g", "s2g", "mhsa40", "lin8", "hperf_all4", "trim", "slim", "trim+slim",
-                "trim+slim+hperf_all4"]
+ORDER = ["s1g", "s2g", "mhsa40", "lin8", "h8s1", "dil2t", "perf2", "trim", "slim"]
+DEFAULT_SETS = ["s1g", "s2g", "mhsa40", "lin8", "hperf_all4", "h8s1", "dil2t", "perf2",
+                "trim", "slim", "trim+slim", "trim+slim+hperf_all4", "trim+slim+perf2"]
 
 
 def expand(name):
@@ -86,7 +93,8 @@ def build_set(orig_sub: Path, tmp: Path, patch_names):
         bp = sub / "build_kernel.py"
         b = bp.read_text(encoding="utf8")
         for k in used:
-            b = hp._insert_kernels(b, KERNEL_TEXT[k])
+            for txt in KERNEL_TEXT[k]:
+                b = hp._insert_kernels(b, txt)
         bp.write_text(b, encoding="utf8")
     r = subprocess.run([sys.executable, "-B", str(HERE / "build_cuda.py"), str(sub)],
                        capture_output=True, text=True, timeout=300)

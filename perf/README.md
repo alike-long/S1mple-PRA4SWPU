@@ -25,8 +25,13 @@
 | `hperf_patches.py` | `patch_s1g` / `patch_s2g` | 3×3 s1 / s2 ReLU：去 `__syncthreads()` 的共享内存 tiling，改 direct-load（线程映射、每输出累加顺序与原 kernel 一模一样） | 本机 4060 上略慢（direct-load 不吃香），BW 上是否更快以 A/B 为准 |
 | `hperf_patches.py` | `patch_mhsa40` | 4 头 hd=40 特化：`q_vec/acc_v` 常驻 VGPR（去掉 528B scratch spill），K/V 驻 LDS | 本机 mask diff=0 |
 | `hperf_patches.py` | `patch_lin8` | 1×1 qkv / res 变体：每线程 8 个输出通道（复用输入 8 次） | 本机 mask diff=0 |
+| `perf2_kernels.py` | `patch_h8s1` | 8×8 层（br_post）专用 s1：原 kernel 16×16 tile 配 256 线程，8×8 时 3/4 线程闲置；新 kernel 一像素一线程（4 oc/线程），累加链与原来逐项一致 | 本机 mask diff=0；同钟对比 br_post 9.34→4.91 ms（×5） |
+| `perf2_kernels.py` | `patch_dil2t` | 8×8 层（br_dil）dil2 从"1 输出/线程裸循环"改为 LDS tiled（8×8 输入块驻 LDS + 16 oc/block）；ic→ky→kx 累加顺序与"只加在界内的 tap"保持一致 | 本机 mask diff=0；同钟对比 br_dil 13.85→9.11 ms（×5） |
+| `perf2_kernels.py` | `patch_perf2` | 上面两个 8×8 特化 | 本机 mask diff=0 |
 
 组合顺序：`s1g/s2g/mhsa40/lin8` 先做（改动 `main.py` 内核文本与 `build_kernel.py`），再 `trim`，最后 `slim`。`validate_patches.py` 已按此顺序固化。
+注意 `s1g` 与 `h8s1` 都改写同一个 `s1` 分发点，**二者互斥**（只能二选一）；`dil2t` 与其它任意组合兼容。
+`dil2t` 依赖 8×8 输入块驻 LDS（`h == 8 and w == 8 and c5 % 16 == 0` 才走新 kernel，否则回落原 kernel），对其它形状自动退回。
 
 ### 明确没采用的
 
@@ -66,8 +71,10 @@ python perf/local_bench/probe_import.py <patched_submission_dir>
 | --- | --- | --- |
 | `s1g` / `s2g` / `mhsa40` / `lin8` | 0 | 各自单独真跑通过 |
 | `hperf_all4` | 0 | 4 个内核补丁全叠 |
+| `h8s1` / `dil2t` / `perf2` | 0 | 8×8 两层特化（单独 / 叠加） |
 | `trim` / `slim` / `trim+slim` | 0 | host 侧补丁 |
-| `trim+slim+hperf_all4` | 0 | 全叠 |
+| `trim+slim+hperf_all4` | 0 | 全叠（不含 perf2） |
+| `trim+slim+perf2` | 0 | host 裁剪 + 8×8 特化 |
 
 （本地 Dice（1200–1599, seed 20261222）原版 0.699589；与 BW 的 0.687932 的差别来自 CUDA/HIP 浮点舍入，仅作本地参考。）
 
@@ -95,7 +102,8 @@ python perf/local_bench/probe_import.py <patched_submission_dir>
 1. `trim`（风险最低，纯 import 裁剪）
 2. `trim+slim`（再叠 30KB 字面量裁剪 + 去 free；`nofree` 收益为 Linux 未知量，值得单独看）
 3. `hperf_all4` / `trim+slim+hperf_all4`（内核 direct-load 与特化）
-4. 若 `nofree` 在 BW 上确有收益，再考虑其它收尾项（`RTLD_NODELETE` 等 Linux 专属项需单独实测）。
+4. `perf2` / `trim+slim+perf2`（8×8 两层：br_post 线程利用率 + br_dil tiled；与 s1g 互斥）
+5. 若 `nofree` 在 BW 上确有收益，再考虑其它收尾项（`RTLD_NODELETE` 等 Linux 专属项需单独实测）。
 
 ## 5. 待办
 
