@@ -28,7 +28,7 @@
 | `perf2_kernels.py` | `patch_h8s1` | 8×8 层（br_post）专用 s1：原 kernel 16×16 tile 配 256 线程，8×8 时 3/4 线程闲置；新 kernel 一像素一线程（4 oc/线程），累加链与原来逐项一致 | 本机 mask diff=0；同钟对比 br_post 9.34→4.91 ms（×5） |
 | `perf2_kernels.py` | `patch_dil2t` | 8×8 层（br_dil）dil2 从"1 输出/线程裸循环"改为 LDS tiled（8×8 输入块驻 LDS + 16 oc/block）；ic→ky→kx 累加顺序与"只加在界内的 tap"保持一致 | 本机 mask diff=0；同钟对比 br_dil 13.85→9.11 ms（×5） |
 | `perf2_kernels.py` | `patch_perf2` | 上面两个 8×8 特化 | 本机 mask diff=0 |
-| `perf3_kernels.py` | `patch_s1x2` | 所有 s1 层：每轮循环处理 2 个输入通道（halo tile 与权重一次装载两个通道），同步次数和 tile 重载次数减半；每个输出的加法序列不变 | 本机 mask diff=0；同钟对比 kernel 总时长约 157→142 ms，s1 层约 104→94 ms。每轮 4 通道（`patch_s1x4`）反而更慢，未采用 |
+| `perf3_kernels.py` | `patch_s1x2` | 所有 s1 层：每轮循环处理 2 个输入通道（halo tile 与权重一次装载两个通道），同步次数和 tile 重载次数减半；每个输出的加法序列不变 | 本机 mask diff=0；同钟对比 kernel 总时长约 157→142 ms，s1 层约 104→94 ms。**DCU 实测无效**（只快约 0.9 ms，在噪声内）。每轮 4 通道（`patch_s1x4`）反而更慢，未采用 |
 | `perf4_kernels.py` | `patch_s1full` | 按输入通道数选每轮装载的通道数（ci=4/16/24 的层一次装完，循环内无同步）| 本机 mask diff=0，但**比 `s1x2` 慢**（kernel 总时长约 143 ms vs 139.6 ms），未采用，仅留档 |
 | `perf5_kernels.py` | `patch_s2w` | s2 卷积输出分块从 16×16 加宽到 16×32（33×66 halo，512 线程），每输出装入的输入数据减半 | 本机 mask diff=0，但**慢一倍**（同钟对比 s2 层 18.7 → 约 39 ms，线程块数减半），**判死，不进上机包** |
 
@@ -113,12 +113,15 @@ python perf/local_bench/probe_import.py <patched_submission_dir>
 ## BW 实测后的变化（2026-12-24）
 
 - DCU 同卡 A/B：`trim` 有效（中位 +36 ms），`slim` 在 `trim` 之上没有叠加收益，`s1g` / `s2g` / `mhsa40` / `lin8` 全部变慢或持平，以上候选不再进组合。完整数据与预算见 [`budget.md`](budget.md)。
-- `run_agent_candidates.py` 相应精简为 3 个还没在 DCU 上测过的候选：`s1x2`、`dil2t`、`s1x2+dil2t`（本地 400 张 `mask_diff=0`）。
-- 当前 BW 最好是 BW 会话的 `hsa_c8_trim`：180.99 ms ≈ 65.94×，Dice 0.687932。
-5. 若 `nofree` 在 BW 上确有收益，再考虑其它收尾项（`RTLD_NODELETE` 等 Linux 专属项需单独实测）。
+- `s1x2`（作业 1510103，叠在 `hsa_c8_trim` 上）：5 组掩码差异全 0，但只快约 0.9 ms（211.77 对 212.70 ms），在节点噪声内，**无效**。
+- `dil2t` 是唯一还没在 DCU 上测的内核候选（本机约省 3.7 ms，折算 DCU 约 2 ms），它与 `hsa_c8` 改同一个 dil2 分发点，暂未提交。
+- 当前 BW 最好是 BW 会话的 `hsa_c8_trim`：180.06 ms ≈ 66.3×（正式口径复现作业 1510210），Dice 0.687932。
+- **本机 RTX 4060 的内核计时不能用来预测 DCU 的内核收益**：`s1x2` 在本机快约 9%，在 DCU 上只有约 0.9 ms；DCU 上慢 71 ms 的 `s1g` 在本机只是略快。`local-bench` 只用于验证掩码是否逐像素一致。
+- 内核候选里只剩 `dil2t` 没上 DCU，预期收益约 2 ms；其余空间都在固定开销（约 90 ms）。队内交接文档已写明不引入局部启动器，所以这部分只能靠 HSA 直连继续压缩。
 
 ## 5. 待办
 
-- [ ] `trim` / `slim` / `hperf_all4` 的 BW 8 对 AB/BA 实测（`speed/hperf/run_hperf.py` 或 `speed/next/compare_multi.py` 队列）。
-- [ ] 全量 BW 逐层内核数据出来后定下一步：若 s1 仍是绝对大头，做 s1 的 2×2/4×4 寄存器分块 + float4 向量化（严格保持累加顺序）或 upsample→dec0 融合、head 融合。
-- [ ] HSA 直连（绕开 70 ms libamdhip64 加载）在另一条线进行中，与上面 host 裁剪叠加后才是最终端到端收益。
+- [x] `trim` / `slim` / `hperf_all4` 的 BW 8 对 AB/BA 实测：`trim` 有效，其余无效或变慢。
+- [x] `s1x2` 的 BW 实测：无效（约 0.9 ms，在噪声内）。
+- [ ] `dil2t` 的 BW 实测（需先改与 `hsa_c8` 重叠的分发点；预期收益约 2 ms）。
+- [x] HSA 直连已由 BW 会话做完：约省 20 ms，远小于探针估的 70 ms。
