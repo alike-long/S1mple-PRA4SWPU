@@ -290,7 +290,10 @@ def _insert_kernels(s, text):
 
 
 def patch_s1g(src):
-    if "def run_buffers(" not in src or "conv3x3_s1_relu_g_kernel" in src:
+    # build_kernel.py copy (no run_buffers): only insert the kernel text for the AOT rebuild
+    if "def run_buffers(" not in src:
+        return src if "conv3x3_s1_relu_g_kernel" in src else _insert_kernels(src, S1G_KERNEL)
+    if "conv3x3_s1_relu_g_kernel" in src:
         return src
     s = _once(src, '    k_s1 = acc.func(b"conv3x3_s1_relu_kernel")\n',
               '    k_s1 = acc.func(b"conv3x3_s1_relu_kernel")\n'
@@ -302,7 +305,10 @@ def patch_s1g(src):
 
 
 def patch_s2g(src):
-    if "def run_buffers(" not in src or "conv3x3_s2_relu_g_kernel" in src:
+    # build_kernel.py copy (no run_buffers): only insert the kernel text for the AOT rebuild
+    if "def run_buffers(" not in src:
+        return src if "conv3x3_s2_relu_g_kernel" in src else _insert_kernels(src, S2G_KERNEL)
+    if "conv3x3_s2_relu_g_kernel" in src:
         return src
     s = _once(src, '    k_s2 = acc.func(b"conv3x3_s2_relu_kernel")\n',
               '    k_s2 = acc.func(b"conv3x3_s2_relu_kernel")\n'
@@ -365,7 +371,10 @@ MHSA_NEW = '''            if heads == 4 and hd == 40 and b_tok == 64:
 
 
 def patch_mhsa40(src):
-    if "def run_buffers(" not in src or "mhsa_rel2d_hd40_kernel" in src:
+    # build_kernel.py copy (no run_buffers): only insert the kernel text for the AOT rebuild
+    if "def run_buffers(" not in src:
+        return src if "mhsa_rel2d_hd40_kernel" in src else _insert_kernels(src, MHSA40_KERNEL)
+    if "mhsa_rel2d_hd40_kernel" in src:
         return src
     s = _once(src, '    k_mhsa = acc.func(b"mhsa_rel2d_kernel")\n',
               '    k_mhsa = acc.func(b"mhsa_rel2d_kernel")\n'
@@ -484,7 +493,10 @@ RES_NEW = '''            if b_tok == 64 and c5 % 32 == 0:
 
 
 def patch_lin8(src):
-    if "def run_buffers(" not in src or "conv1x1_linear8_kernel" in src:
+    # build_kernel.py copy (no run_buffers): only insert the kernel text for the AOT rebuild
+    if "def run_buffers(" not in src:
+        return src if "conv1x1_linear8_kernel" in src else _insert_kernels(src, LIN8_KERNEL)
+    if "conv1x1_linear8_kernel" in src:
         return src
     s = _once(src, '    k_lin = acc.func(b"conv1x1_linear_kernel")\n',
               '    k_lin = acc.func(b"conv1x1_linear_kernel")\n'

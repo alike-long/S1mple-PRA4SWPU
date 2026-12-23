@@ -74,28 +74,26 @@ def build_set(orig_sub: Path, tmp: Path, patch_names):
     if (sub / "device.bin").exists():
         (sub / "device.bin").unlink()
     mp = sub / "main.py"
+    bp = sub / "build_kernel.py"
     s = mp.read_text(encoding="utf8")
-    used = []
+    b = bp.read_text(encoding="utf8")
+    orig_b = b
     for pn in ORDER:
         if pn not in patch_names:
             continue
         if pn in KERNEL_PATCH:
-            t = KERNEL_PATCH[pn](s)
-            assert t != s, pn
-            s = t
-            used.append(pn)
+            # same dual-file contract as compare_multi.build_arm: patcher must accept both
+            # main.py (dispatch edits) and build_kernel.py (kernel text for the AOT rebuild)
+            f = KERNEL_PATCH[pn]
+            t = f(s); assert t != s, pn; s = t
+            b = f(b)
+            assert b != orig_b, pn
         elif pn == "trim":
             t = host_trim.patch_trim(s); assert t != s, pn; s = t
         elif pn == "slim":
             t = slim_entry.patch_slim(s); assert t != s, pn; s = t
     mp.write_text(s, encoding="utf8")
-    if used:
-        bp = sub / "build_kernel.py"
-        b = bp.read_text(encoding="utf8")
-        for k in used:
-            for txt in KERNEL_TEXT[k]:
-                b = hp._insert_kernels(b, txt)
-        bp.write_text(b, encoding="utf8")
+    bp.write_text(b, encoding="utf8")
     r = subprocess.run([sys.executable, "-B", str(HERE / "build_cuda.py"), str(sub)],
                        capture_output=True, text=True, timeout=300)
     if r.returncode != 0 or "built" not in r.stdout:

@@ -255,6 +255,9 @@ DIL_LAUNCH_NEW = '''            if bh == 8 and bw == 8 and c5 % 16 == 0:
 def patch_h8s1(src):
     if "conv3x3_s1_relu_h8_kernel" in src:
         return src
+    # build_kernel.py copy (no run_buffers): only insert the kernel text for the AOT rebuild
+    if "def run_buffers(" not in src:
+        return _insert(src, S1H8_KERNEL)
     s = _once(src, '    k_s1 = acc.func(b"conv3x3_s1_relu_kernel")\n',
               '    k_s1 = acc.func(b"conv3x3_s1_relu_kernel")\n'
               '    k_s1h8 = acc.func(b"conv3x3_s1_relu_h8_kernel")\n')
@@ -265,6 +268,9 @@ def patch_h8s1(src):
 def patch_dil2t(src):
     if "conv3x3_dil2_relu_tiled_kernel" in src:
         return src
+    # build_kernel.py copy (no run_buffers): only insert the kernel text for the AOT rebuild
+    if "def run_buffers(" not in src:
+        return _insert(src, DIL2T_KERNEL)
     s = _once(src, '    k_dil2 = acc.func(b"conv3x3_dil2_relu_kernel")\n',
               '    k_dil2 = acc.func(b"conv3x3_dil2_relu_kernel")\n'
               '    k_dil2t = acc.func(b"conv3x3_dil2_relu_tiled_kernel")\n')
