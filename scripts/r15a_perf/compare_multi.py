@@ -49,6 +49,12 @@ class FastHSA:
         rc = e.hs_init()
         if rc != 0:
             raise RuntimeError("hs_init failed %d" % rc)
+        try:
+            e.hs_init_timings.restype = ctypes.POINTER(ctypes.c_double)
+            _t = e.hs_init_timings()
+            self.init_timings_us = [_t[i] for i in range(6)]
+        except Exception:
+            self.init_timings_us = None
         with open(os.path.join(self._dir, "device.bin"), "rb") as _fh:
             code = _fh.read()
         buf = ctypes.create_string_buffer(code, len(code))

@@ -34,6 +34,16 @@ def main():
     spec.loader.exec_module(mod)
     REC["import_ms"] = (time.perf_counter_ns() - t0) / 1e6
     F = mod.FastHSA
+    import ctypes as _ct
+    _orig_cdll = _ct.CDLL
+    def _cdll(*a, **kw):
+        tt = time.perf_counter_ns(); r = _orig_cdll(*a, **kw); add("cdll_load", time.perf_counter_ns() - tt); return r
+    _ct.CDLL = _cdll
+    _orig_init = F.__init__
+    def _init(self, *a, **kw):
+        _orig_init(self, *a, **kw)
+        REC["hs_init_inner_us"] = getattr(self, "init_timings_us", None)
+    F.__init__ = _init
     for meth, key in (("__init__", "hsa_init"), ("func", "hs_get_kernel"),
                       ("malloc", "malloc"), ("free", "free"),
                       ("h2d", "h2d"), ("d2h", "d2h"), ("launch", "launch_host"), ("sync", "sync")):

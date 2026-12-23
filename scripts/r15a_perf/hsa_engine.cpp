@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cstdlib>
+#include <ctime>
 
 #define MAXSYM 256
 #define NAMELEN 96
@@ -80,11 +81,22 @@ static void wait_last() {
     }
 }
 
+static double g_init_us[6] = {0,0,0,0,0,0};
+static inline double now_us() {
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1e6 + ts.tv_nsec / 1e3;
+}
+extern "C" const double* hs_init_timings() { return g_init_us; }
+
 extern "C" int hs_init() {
+    double t0 = now_us();
     if (hsa_init() != HSA_STATUS_SUCCESS) return 11;
+    double t1 = now_us();
     if (hsa_iterate_agents(cb_agent, nullptr) != HSA_STATUS_SUCCESS || g_gpu.handle == 0) return 12;
+    double t2 = now_us();
     hsa_amd_agent_iterate_memory_pools(g_gpu, cb_pool, nullptr);
     if (!g_have_vram) return 13;
+    double t3 = now_us();
     void* ring = nullptr;
     hsa_amd_memory_pool_t rp;
     if (g_have_fine) rp = g_fine;
@@ -93,8 +105,12 @@ extern "C" int hs_init() {
     if (hsa_amd_memory_pool_allocate(rp, (size_t)KSLOTS * KSLOT_BYTES, 0, &ring) != HSA_STATUS_SUCCESS || !ring) return 15;
     g_kring = (unsigned char*)ring;
     memset(g_kring, 0, (size_t)KSLOTS * KSLOT_BYTES);
+    double t4 = now_us();
     if (hsa_queue_create(g_gpu, 1024, HSA_QUEUE_TYPE_SINGLE, nullptr, nullptr, UINT32_MAX, UINT32_MAX, &g_q) != HSA_STATUS_SUCCESS) return 16;
     g_qsize = g_q->size;
+    double t5 = now_us();
+    g_init_us[0] = t1 - t0; g_init_us[1] = t2 - t1; g_init_us[2] = t3 - t2;
+    g_init_us[3] = t4 - t3; g_init_us[4] = t5 - t4; g_init_us[5] = t5 - t0;
     return 0;
 }
 
