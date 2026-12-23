@@ -5,7 +5,7 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --gres=dcu:1
 #SBATCH --mem=14G
-#SBATCH --time=00:06:00
+#SBATCH --time=00:08:00
 #SBATCH --job-name=r15-probe
 #SBATCH --output=r15-probe-%j.log
 set -euo pipefail
@@ -16,4 +16,4 @@ module load compiler/gcc/12.2.0 compiler/dtk/25.04.2
 unset PYTHONHOME PYTHONPATH
 export OMP_NUM_THREADS=4
 "$PY" -I -B -c 'import sys,numpy; assert sys.version_info[:2]==(3,11)'
-srun --ntasks=1 "$PY" -I -B q17probe.py "$1" "$2" "r15-probe-${SLURM_JOB_ID}.json"
+srun --ntasks=1 "$PY" -I -B q17probe5.py "$1" "$2" "r15-probe-${SLURM_JOB_ID}.json"

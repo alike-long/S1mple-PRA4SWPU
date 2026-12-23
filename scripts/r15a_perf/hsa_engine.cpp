@@ -35,6 +35,7 @@ static hsa_status_t cb_agent(hsa_agent_t agent, void* data) {
     hsa_device_type_t t = (hsa_device_type_t)0;
     if (hsa_agent_get_info(agent, HSA_AGENT_INFO_DEVICE, &t) != HSA_STATUS_SUCCESS) return HSA_STATUS_SUCCESS;
     if (t == HSA_DEVICE_TYPE_GPU && g_gpu.handle == 0) g_gpu = agent;
+    if (t == HSA_DEVICE_TYPE_CPU && g_cpu.handle == 0) g_cpu = agent;
     return HSA_STATUS_SUCCESS;
 }
 
@@ -88,7 +89,7 @@ static inline double now_us() {
 }
 extern "C" const double* hs_init_timings() { return g_init_us; }
 
-extern "C" int hs_init() {
+extern "C" int hs_init_v(int variant) {
     double t0 = now_us();
     if (hsa_init() != HSA_STATUS_SUCCESS) return 11;
     double t1 = now_us();
@@ -102,17 +103,27 @@ extern "C" int hs_init() {
     if (g_have_fine) rp = g_fine;
     else if (g_have_karg) rp = g_karg;
     else return 14;
-    if (hsa_amd_memory_pool_allocate(rp, (size_t)KSLOTS * KSLOT_BYTES, 0, &ring) != HSA_STATUS_SUCCESS || !ring) return 15;
+    if (variant == 3) {
+        ring = malloc((size_t)KSLOTS * KSLOT_BYTES);
+        if (!ring) return 15;
+    } else {
+        if (hsa_amd_memory_pool_allocate(rp, (size_t)KSLOTS * KSLOT_BYTES, 0, &ring) != HSA_STATUS_SUCCESS || !ring) return 15;
+    }
     g_kring = (unsigned char*)ring;
     memset(g_kring, 0, (size_t)KSLOTS * KSLOT_BYTES);
     double t4 = now_us();
-    if (hsa_queue_create(g_gpu, 1024, HSA_QUEUE_TYPE_SINGLE, nullptr, nullptr, UINT32_MAX, UINT32_MAX, &g_q) != HSA_STATUS_SUCCESS) return 16;
+    uint32_t qsize = (variant == 1 || variant == 2) ? 64 : 1024;
+    hsa_agent_t qa = (variant == 2) ? g_cpu : g_gpu;
+    if (variant == 2 && g_cpu.handle == 0) return 17;
+    if (hsa_queue_create(qa, qsize, HSA_QUEUE_TYPE_SINGLE, nullptr, nullptr, UINT32_MAX, UINT32_MAX, &g_q) != HSA_STATUS_SUCCESS) return 16;
     g_qsize = g_q->size;
     double t5 = now_us();
     g_init_us[0] = t1 - t0; g_init_us[1] = t2 - t1; g_init_us[2] = t3 - t2;
     g_init_us[3] = t4 - t3; g_init_us[4] = t5 - t4; g_init_us[5] = t5 - t0;
     return 0;
 }
+
+extern "C" int hs_init() { return hs_init_v(0); }
 
 extern "C" int hs_load(const unsigned char* code, unsigned long long size) {
     hsa_code_object_reader_t reader;
