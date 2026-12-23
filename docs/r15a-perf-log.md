@@ -1,0 +1,62 @@
+# R15A 冲刺：100× / Dice 0.80 性能线记录（2026-12-23）
+
+> 公开样本实测记录，不是正式评测成绩。仅记录代码与指标；数据、权重、参赛 ZIP、平台日志与凭据均不入库。
+
+## 当前公开成绩（同卡 BW，400 张 1200–1599，3 次独立进程均值）
+
+| 版本 | 端到端均值 (s) | 相对 E00 均值 11.935051 s | Dice 后 320 | Dice 后 160 |
+| --- | ---: | ---: | ---: | ---: |
+| E00 | 11.935051 | 1.00× | 0.434674 | — |
+| R15A（拟提交） | 0.276095 | 43.23× | 0.687932 | 0.695254 |
+
+目标：同卡端到端 ≤ 0.11935 s（100×）与 Dice 0.80；两者目前均未达到。
+
+## 分阶段拆解（R15A，作业 1508063 探针，node a02r1n19）
+
+一次典型 400 张运行（wall ≈ 289.2 ms，含探针自身开销）：
+
+| 阶段 | ms |
+| --- | ---: |
+| import main | 17.7 |
+| main 总计 | 221.3 |
+| 其中 d2h（等 GPU 完成） | 92.0 |
+| DirectAccelerator 初始化 | 84.3 |
+| 其中 dlopen `libamdhip64.so` | 71.3 |
+| malloc 432 MB slab | 15.1 |
+| h2d（权重 + 输入） | 5.6 |
+| write_nhw | 3.5 |
+| 146 次 kernel launch（host 侧） | 1.4 |
+| read_nhw | 0.7 |
+
+- 固定开销 ≈ 113 ms：Python 启动 16 + import 18 + dlopen `libamdhip64` 64–71 + `libhsa-runtime64` 直连 dlopen 仅 14.8 ms + hipInit/module ~12。
+- GPU 计算段约 92 ms（1507407 诊断）。
+
+## 候选 A/B（同作业内 16 对 AB/BA 新进程交错，掩码逐像素核对）
+
+脚本：`scripts/r15a_perf/compare_multi.py`（子进程入口与正式计时一致：独立新进程 `main(input, output, 'cuda:0')`，不 import torch），作业 1508250（ab3）：
+
+| 候选 | 掩码差异（val320/speed400/399/401/unaligned17） | 原版均值 ms | 候选均值 ms | paired saved 中位数 ms | 更快的对数 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| c8（8×8 空间专用卷积核，s1/dil2/s2） | 全 0 | 306.08 | 297.76 | **+17.48** | 14/16 |
+| b32（BATCH_SIZE 80→32） | 全 0 | 296.77 | 322.06 | −20.96 | 3/16 |
+| hsa（libhsa-runtime64 直连，调试中） | 运行报非有限值，未通过 | — | — | — | — |
+
+- 早前作业 1508165（8 对）中 c8 只有 +1.43 ms（4/8），噪声大；ab3 的 16 对结果为正，保留继续复验。
+- b32 变慢，不采用。
+- OC4（卷积双缓冲，作业 1508021）：掩码一致但 paired saved 中位数 +1.74 ms（5/8），按标准拒绝。
+- accuracy-run02（aux_distance 辅助头，本地短训）：baseline 0.679916 / control 0.679649 / aux_distance 0.679640，无提升。
+
+## HSA 直连原型（进行中）
+
+- `hsa_engine.cpp`：纯 C ABI 的 `libhsa-runtime64` 引擎（`hsa_init`/agent/queue/pool 枚举、`hsa_executable_load_agent_code_object`、symbol 遍历匹配 `.kd`、`hsa_amd_memory_pool_allocate`、AQL kernel dispatch packet 手写、doorbell 提交、completion signal、kernarg 环形槽）。
+- 采用原因：`libamdhip64.so` dlopen ≈ 64–71 ms，`libhsa-runtime64.so` ≈ 14.8 ms，可望省 ~50 ms。
+- 已验证：初始化、加载 `device.bin`、符号枚举（12 个 `.kd` kernel）、kernarg 布局与 ELF note 元数据（`.kernarg_segment_size`、逐参数 offset）一致。
+- 未解决：直接运行完整前向得到非有限值（`err_flag != 0`），`hsa_smoke.py` 用于定位是 `hsa_memory_copy`、AQL header 还是 launch 细节问题。
+- `main.py` 侧 `FastHSA` 类 duck-type 替代 `DirectAccelerator`，打包 `libhsa_engine.so` 随包发布，失败可回退 HIP。
+
+## 文件
+
+- `scripts/r15a_perf/compare_multi.py`：R15A 冻结包候选 A/B 运行器（含 c8 内核源码与 hsa/hsa_c8 补丁）。
+- `scripts/r15a_perf/hsa_engine.cpp` / `hsa_smoke.py` / `run_smoke.slurm`：HSA 直连引擎与最小自检。
+- `scripts/r15a_perf/run_bw.slurm`：单卡短测作业模板（`--gres=dcu:1 --cpus-per-task=4 --mem=14G --time=00:08:00`，partition `hx1hdnormal`）。
+- 复现命令：`sbatch run_bw.slurm <R15A.zip> <data.npy>`，输出 `r15-ab2-<job>.json`。
