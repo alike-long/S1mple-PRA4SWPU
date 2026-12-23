@@ -26,8 +26,8 @@ class FastHSA:
 
     def __init__(self, device_str: str):
         self.backend = "hsa"
-        self._dir = Path(__file__).resolve().parent
-        e = ctypes.CDLL(str(self._dir / "libhsa_engine.so"))
+        self._dir = os.path.dirname(os.path.abspath(__file__))
+        e = ctypes.CDLL(os.path.join(self._dir, "libhsa_engine.so"))
         self._eng = e
         e.hs_init.restype = ctypes.c_int
         e.hs_load.argtypes = [ctypes.c_void_p, ctypes.c_ulonglong]
@@ -49,7 +49,8 @@ class FastHSA:
         rc = e.hs_init()
         if rc != 0:
             raise RuntimeError("hs_init failed %d" % rc)
-        code = (self._dir / "device.bin").read_bytes()
+        with open(os.path.join(self._dir, "device.bin"), "rb") as _fh:
+            code = _fh.read()
         buf = ctypes.create_string_buffer(code, len(code))
         rc = e.hs_load(ctypes.cast(buf, ctypes.c_void_p), len(code))
         if rc != 0:
@@ -407,9 +408,17 @@ def patch_hsa_c8_nofree(src):
 def patch_hsa_c8_slim_nofree(src):
     return patch_nofree(patch_drop_kernel_literal(patch_hsa_c8(src)))
 
-CANDIDATES = [("hsa_c8", patch_hsa_c8), ("hsa_c8_slim", patch_hsa_c8_slim),
-              ("hsa_c8_nofree", patch_hsa_c8_nofree),
-              ("hsa_c8_slim_nofree", patch_hsa_c8_slim_nofree)]
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parent))
+import host_trim as _ht
+
+def patch_hsa_c8_trim(src):
+    return _ht.patch_trim(patch_hsa_c8(src))
+
+def patch_hsa_c8_trim_slim(src):
+    return patch_drop_kernel_literal(_ht.patch_trim(patch_hsa_c8(src)))
+
+CANDIDATES = [("hsa_c8", patch_hsa_c8), ("hsa_c8_trim", patch_hsa_c8_trim)]
 
 def run(archive, data, report):
     import numpy as np
