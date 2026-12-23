@@ -29,6 +29,7 @@
 | `perf2_kernels.py` | `patch_dil2t` | 8×8 层（br_dil）dil2 从"1 输出/线程裸循环"改为 LDS tiled（8×8 输入块驻 LDS + 16 oc/block）；ic→ky→kx 累加顺序与"只加在界内的 tap"保持一致 | 本机 mask diff=0；同钟对比 br_dil 13.85→9.11 ms（×5） |
 | `perf2_kernels.py` | `patch_perf2` | 上面两个 8×8 特化 | 本机 mask diff=0 |
 | `perf3_kernels.py` | `patch_s1x2` | 所有 s1 层：每轮循环处理 2 个输入通道（halo tile 与权重一次装载两个通道），同步次数和 tile 重载次数减半；每个输出的加法序列不变 | 本机 mask diff=0；同钟对比 kernel 总时长约 157→142 ms，s1 层约 104→94 ms。每轮 4 通道（`patch_s1x4`）反而更慢，未采用 |
+| `perf4_kernels.py` | `patch_s1full` | 按输入通道数选每轮装载的通道数（ci=4/16/24 的层一次装完，循环内无同步）| 本机 mask diff=0，但**比 `s1x2` 慢**（kernel 总时长约 143 ms vs 139.6 ms），未采用，仅留档 |
 
 组合顺序：`s1g/s2g/mhsa40/lin8` 先做（改动 `main.py` 内核文本与 `build_kernel.py`），再 `trim`，最后 `slim`。`validate_patches.py` 已按此顺序固化。
 注意 `s1g` 与 `h8s1` 都改写同一个 `s1` 分发点，**二者互斥**（只能二选一）；`dil2t` 与其它任意组合兼容。
