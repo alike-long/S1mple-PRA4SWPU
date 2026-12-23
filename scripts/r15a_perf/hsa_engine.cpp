@@ -187,6 +187,44 @@ extern "C" int hs_h2d(unsigned long long dst, const void* src, unsigned long lon
     return st == HSA_STATUS_SUCCESS ? 0 : 51;
 }
 
+// variant 0: hsa_memory_copy pageable (baseline); 1: lock+copy+unlock;
+// 2: hsa_amd_memory_async_copy on the HW queue (pageable); 3: lock+async+unlock.
+// t_out[0]=lock ms, [1]=copy ms, [2]=unlock ms, [3]=total ms. Returns 0 on success.
+extern "C" int hs_lock(const void* src, unsigned long long n) {
+    void* h = nullptr;
+    return hsa_amd_memory_lock((void*)src, (size_t)n, &g_gpu, 1, &h) == HSA_STATUS_SUCCESS ? 0 : 56;
+}
+extern "C" int hs_unlock(const void* src) {
+    return hsa_amd_memory_unlock((void*)src) == HSA_STATUS_SUCCESS ? 0 : 57;
+}
+extern "C" int hs_h2d_v(unsigned long long dst, const void* src, unsigned long long n, int variant, double* t_out) {
+    // variant 4: caller already locked src with hs_lock; plain copy only.
+    if (variant == 4) variant = 0;
+    double t0 = now_us(), t1 = t0, t2 = t0;
+    void* h = nullptr;
+    if (variant == 1 || variant == 3) {
+        if (hsa_amd_memory_lock((void*)src, (size_t)n, &g_gpu, 1, &h) != HSA_STATUS_SUCCESS) return 53;
+    }
+    t1 = now_us();
+    hsa_status_t st;
+    if (variant == 2 || variant == 3) {
+        hsa_signal_t sig;
+        if (hsa_signal_create(1, 0, nullptr, &sig) != HSA_STATUS_SUCCESS) return 54;
+        st = hsa_amd_memory_async_copy((void*)(uintptr_t)dst, g_gpu, (void*)src, g_gpu, (size_t)n, 0, nullptr, sig);
+        if (st == HSA_STATUS_SUCCESS) {
+            while (hsa_signal_wait_scacquire(sig, HSA_SIGNAL_CONDITION_LT, 1, UINT64_MAX, HSA_WAIT_STATE_BLOCKED) != 0) { }
+        }
+        hsa_signal_destroy(sig);
+    } else {
+        st = hsa_memory_copy((void*)(uintptr_t)dst, src, (size_t)n);
+    }
+    t2 = now_us();
+    if (h) hsa_amd_memory_unlock((void*)src);
+    double t3 = now_us();
+    if (t_out) { t_out[0] = (t1 - t0) / 1e3; t_out[1] = (t2 - t1) / 1e3; t_out[2] = (t3 - t2) / 1e3; t_out[3] = (t3 - t0) / 1e3; }
+    return st == HSA_STATUS_SUCCESS ? 0 : 55;
+}
+
 extern "C" int hs_d2h(void* dst, unsigned long long src, unsigned long long n) {
     wait_last();
     hsa_status_t st = hsa_memory_copy(dst, (const void*)(uintptr_t)src, (size_t)n);
