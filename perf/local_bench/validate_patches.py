@@ -36,6 +36,7 @@ import slim_entry  # noqa: E402
 import perf2_kernels as p2  # noqa: E402
 import perf3_kernels as p3  # noqa: E402
 import perf4_kernels as p4  # noqa: E402
+import perf5_kernels as p5  # noqa: E402
 
 KERNEL_PATCH = {
     "s1g": hp.patch_s1g,
@@ -48,6 +49,7 @@ KERNEL_PATCH = {
     "s1x2": p3.patch_s1x2,
     "s1x4": p3.patch_s1x4,
     "s1full": p4.patch_s1full,
+    "s2w": p5.patch_s2w,
 }
 KERNEL_TEXT = {
     "s1g": [hp.S1G_KERNEL],
@@ -60,8 +62,9 @@ KERNEL_TEXT = {
     "s1x2": [p3.S1X2_KERNEL],
     "s1x4": [p3.S1X4_KERNEL],
     "s1full": p4.S1FULL_KERNELS,
+    "s2w": [p5.S2W_KERNEL],
 }
-ORDER = ["s1g", "s2g", "mhsa40", "lin8", "h8s1", "dil2t", "perf2", "s1x2", "s1x4", "s1full", "trim", "slim"]
+ORDER = ["s1g", "s2g", "mhsa40", "lin8", "h8s1", "dil2t", "perf2", "s1x2", "s1x4", "s1full", "s2w", "trim", "slim"]
 DEFAULT_SETS = ["s1g", "s2g", "mhsa40", "lin8", "hperf_all4", "h8s1", "dil2t", "perf2",
                 "trim", "slim", "trim+slim", "trim+slim+hperf_all4", "trim+slim+perf2"]
 

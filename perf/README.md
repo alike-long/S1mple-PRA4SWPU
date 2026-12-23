@@ -30,6 +30,7 @@
 | `perf2_kernels.py` | `patch_perf2` | 上面两个 8×8 特化 | 本机 mask diff=0 |
 | `perf3_kernels.py` | `patch_s1x2` | 所有 s1 层：每轮循环处理 2 个输入通道（halo tile 与权重一次装载两个通道），同步次数和 tile 重载次数减半；每个输出的加法序列不变 | 本机 mask diff=0；同钟对比 kernel 总时长约 157→142 ms，s1 层约 104→94 ms。每轮 4 通道（`patch_s1x4`）反而更慢，未采用 |
 | `perf4_kernels.py` | `patch_s1full` | 按输入通道数选每轮装载的通道数（ci=4/16/24 的层一次装完，循环内无同步）| 本机 mask diff=0，但**比 `s1x2` 慢**（kernel 总时长约 143 ms vs 139.6 ms），未采用，仅留档 |
+| `perf5_kernels.py` | `patch_s2w` | s2 卷积输出分块从 16×16 加宽到 16×32（33×66 halo，512 线程），每输出装入的输入数据减半 | 本机 mask diff=0，但**慢一倍**（同钟对比 s2 层 18.7 → 约 39 ms，线程块数减半），**判死，不进上机包** |
 
 组合顺序：`s1g/s2g/mhsa40/lin8` 先做（改动 `main.py` 内核文本与 `build_kernel.py`），再 `trim`，最后 `slim`。`validate_patches.py` 已按此顺序固化。
 注意 `s1g` 与 `h8s1` 都改写同一个 `s1` 分发点，**二者互斥**（只能二选一）；`dil2t` 与其它任意组合兼容。
@@ -78,6 +79,7 @@ python perf/local_bench/probe_import.py <patched_submission_dir>
 | `trim+slim+hperf_all4` | 0 | 全叠（不含 perf2） |
 | `trim+slim+perf2` | 0 | host 裁剪 + 8×8 特化 |
 | `s1x2` / `s1x2+dil2t` / `trim+slim+s1x2+dil2t` | 0 | 两通道 s1（单独 / 叠加 tiled dil2 / 再叠加 host 裁剪）；`s1x4` 同样为 0 但更慢 |
+| `s2w` / `s2w+s1x2` | 0 | 加宽的 s2（更慢，未采用） |
 
 （本地 Dice（1200–1599, seed 20261222）原版 0.699589；与 BW 的 0.687932 的差别来自 CUDA/HIP 浮点舍入，仅作本地参考。）
 
@@ -98,7 +100,7 @@ python perf/local_bench/probe_import.py <patched_submission_dir>
 | qkv（1×1 linear） | 5.5 | 3% |
 | mhsa / head / res / attr / prep / unpack | 11.5 | 6% |
 
-模型总计算量约 231 GMAC（0.46 TFLOP / 400 张）；BW 若内核 93 ms 完成 → 有效 ~5 TFLOP/s，说明内核层仍有优化空间，s1 conv 是大头。
+模型总计算量约 231 GMAC（0.46 TFLOP / 400 张）。按 DCU 实测，s1 卷积 396 GFLOP 用了 53.6 ms，即 **7.4 TFLOPS**；就算这 396 GFLOP 全部跑在 20 TFLOPS 上也要 19.8 ms，GPU 侧剩余空间有限。s2 卷积只有 3.9 TFLOPS，但加宽分块（`s2w`）在本机更慢。详见 [`budget.md`](budget.md) 与 `local_bench/roofline.py`。
 
 ## 4. 建议的 BW A/B 顺序
 
