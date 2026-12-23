@@ -1,4 +1,4 @@
-"""End-to-end local (CUDA) validation of host/kernel patches before they go to the BW queue.
+﻿"""End-to-end local (CUDA) validation of host/kernel patches before they go to the BW queue.
 
 For each requested set, this script:
   1. copies the frozen R15A submission dir to a temp dir,
@@ -34,6 +34,7 @@ import hperf_patches as hp  # noqa: E402
 import host_trim  # noqa: E402
 import slim_entry  # noqa: E402
 import perf2_kernels as p2  # noqa: E402
+import perf3_kernels as p3  # noqa: E402
 
 KERNEL_PATCH = {
     "s1g": hp.patch_s1g,
@@ -43,6 +44,8 @@ KERNEL_PATCH = {
     "h8s1": p2.patch_h8s1,
     "dil2t": p2.patch_dil2t,
     "perf2": p2.patch_perf2,
+    "s1x2": p3.patch_s1x2,
+    "s1x4": p3.patch_s1x4,
 }
 KERNEL_TEXT = {
     "s1g": [hp.S1G_KERNEL],
@@ -52,8 +55,10 @@ KERNEL_TEXT = {
     "h8s1": [p2.S1H8_KERNEL],
     "dil2t": [p2.DIL2T_KERNEL],
     "perf2": [p2.S1H8_KERNEL, p2.DIL2T_KERNEL],
+    "s1x2": [p3.S1X2_KERNEL],
+    "s1x4": [p3.S1X4_KERNEL],
 }
-ORDER = ["s1g", "s2g", "mhsa40", "lin8", "h8s1", "dil2t", "perf2", "trim", "slim"]
+ORDER = ["s1g", "s2g", "mhsa40", "lin8", "h8s1", "dil2t", "perf2", "s1x2", "s1x4", "trim", "slim"]
 DEFAULT_SETS = ["s1g", "s2g", "mhsa40", "lin8", "hperf_all4", "h8s1", "dil2t", "perf2",
                 "trim", "slim", "trim+slim", "trim+slim+hperf_all4", "trim+slim+perf2"]
 

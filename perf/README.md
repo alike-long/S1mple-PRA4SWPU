@@ -28,6 +28,7 @@
 | `perf2_kernels.py` | `patch_h8s1` | 8×8 层（br_post）专用 s1：原 kernel 16×16 tile 配 256 线程，8×8 时 3/4 线程闲置；新 kernel 一像素一线程（4 oc/线程），累加链与原来逐项一致 | 本机 mask diff=0；同钟对比 br_post 9.34→4.91 ms（×5） |
 | `perf2_kernels.py` | `patch_dil2t` | 8×8 层（br_dil）dil2 从"1 输出/线程裸循环"改为 LDS tiled（8×8 输入块驻 LDS + 16 oc/block）；ic→ky→kx 累加顺序与"只加在界内的 tap"保持一致 | 本机 mask diff=0；同钟对比 br_dil 13.85→9.11 ms（×5） |
 | `perf2_kernels.py` | `patch_perf2` | 上面两个 8×8 特化 | 本机 mask diff=0 |
+| `perf3_kernels.py` | `patch_s1x2` | 所有 s1 层：每轮循环处理 2 个输入通道（halo tile 与权重一次装载两个通道），同步次数和 tile 重载次数减半；每个输出的加法序列不变 | 本机 mask diff=0；同钟对比 kernel 总时长约 157→142 ms，s1 层约 104→94 ms。每轮 4 通道（`patch_s1x4`）反而更慢，未采用 |
 
 组合顺序：`s1g/s2g/mhsa40/lin8` 先做（改动 `main.py` 内核文本与 `build_kernel.py`），再 `trim`，最后 `slim`。`validate_patches.py` 已按此顺序固化。
 注意 `s1g` 与 `h8s1` 都改写同一个 `s1` 分发点，**二者互斥**（只能二选一）；`dil2t` 与其它任意组合兼容。
@@ -75,6 +76,7 @@ python perf/local_bench/probe_import.py <patched_submission_dir>
 | `trim` / `slim` / `trim+slim` | 0 | host 侧补丁 |
 | `trim+slim+hperf_all4` | 0 | 全叠（不含 perf2） |
 | `trim+slim+perf2` | 0 | host 裁剪 + 8×8 特化 |
+| `s1x2` / `s1x2+dil2t` / `trim+slim+s1x2+dil2t` | 0 | 两通道 s1（单独 / 叠加 tiled dil2 / 再叠加 host 裁剪）；`s1x4` 同样为 0 但更慢 |
 
 （本地 Dice（1200–1599, seed 20261222）原版 0.699589；与 BW 的 0.687932 的差别来自 CUDA/HIP 浮点舍入，仅作本地参考。）
 
@@ -103,6 +105,7 @@ python perf/local_bench/probe_import.py <patched_submission_dir>
 2. `trim+slim`（再叠 30KB 字面量裁剪 + 去 free；`nofree` 收益为 Linux 未知量，值得单独看）
 3. `hperf_all4` / `trim+slim+hperf_all4`（内核 direct-load 与特化）
 4. `perf2` / `trim+slim+perf2`（8×8 两层：br_post 线程利用率 + br_dil tiled；与 s1g 互斥）
+5. `s1x2+dil2t` / `trim+slim+s1x2+dil2t`（本机同钟对比里最好的 kernel 组合；与 `s1g`、`h8s1` 互斥，可与 `dil2t` 叠加）
 5. 若 `nofree` 在 BW 上确有收益，再考虑其它收尾项（`RTLD_NODELETE` 等 Linux 专属项需单独实测）。
 
 ## 5. 待办

@@ -25,6 +25,7 @@ except ImportError:  # offline dry-run / local compose checks don't need the BW 
     cm = None
 import host_trim  # noqa: E402
 import perf2_kernels as p2  # noqa: E402
+import perf3_kernels as p3  # noqa: E402
 import slim_entry  # noqa: E402
 try:  # hperf_patches (sibling session) may live in speed/hperf/ or alongside this file
     import hperf_patches as hp  # noqa: E402
@@ -52,6 +53,15 @@ def _trim_slim_perf2(s):
     return _trim_slim(p2.patch_perf2(s))
 
 
+def _s1x2_dil2t(s):
+    # best local kernel combo: two-channel s1 loop + tiled dil2 (mutex with s1g/h8s1)
+    return p2.patch_dil2t(p3.patch_s1x2(s))
+
+
+def _trim_slim_s1x2_dil2t(s):
+    return _trim_slim(_s1x2_dil2t(s))
+
+
 CANDIDATES = [
     ("trim", host_trim.patch_trim),
     ("slim", slim_entry.patch_slim),
@@ -60,6 +70,8 @@ CANDIDATES = [
     ("trim+slim+hperf_all4", _trim_slim_hperf4),
     ("perf2", p2.patch_perf2),               # h8s1 + dil2t; mutex with s1g inside hperf_all4
     ("trim+slim+perf2", _trim_slim_perf2),
+    ("s1x2+dil2t", _s1x2_dil2t),             # perf3: fewer barriers in every s1 layer
+    ("trim+slim+s1x2+dil2t", _trim_slim_s1x2_dil2t),
 ]
 
 if __name__ == "__main__":
