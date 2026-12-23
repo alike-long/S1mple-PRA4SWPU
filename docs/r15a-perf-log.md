@@ -64,7 +64,8 @@
   - `hsa_c8_slim_nofree`：candidate 均值 192.65 ms，median saved 68.98 ms，16/16。
   - 结论：Linux 上 slim（删 `Q11_KERNEL_SRC` 字面量）与 nofree 的增量都在 ±1 ms 噪声内；保留 `hsa_c8` 即可，`hsa_c8_slim_nofree` 作为候选备选。
 - 阶段拆解（作业 1509118，`q17probe.py`，HSA+c8，中位数）：wall 199.66 ms = import 17.93 + main 141.77；main 内 **hsa_init 40.32**（ROCr 运行时初始化 + agent 枚举 + 建队列）、**d2h 79.69**（GPU 计算）、h2d 9.92、write_nhw 3.43、launch host 2.05、malloc 0.08。固定开销约 120 ms，GPU 约 80 ms——100× 的瓶颈在固定开销，不在 kernel。
-- host_trim（去 pathlib/ast，来自 hperf 会话 `perf/patches/host_trim.py`）合并 A/B，作业 1509494（16 对 AB/BA，5 用例掩码差异全 0，original 254.98–259.38 ms）：
+- 初始化细分（作业 1509553，`q17probe.py` 加 CDLL 计时，节点 a02r1n19）：`ctypes.CDLL("libhsa_engine.so")` **19.30 ms**（dlopen `libhsa-runtime64.so` 及依赖）、`hs_init` **44.49 ms**（ROCr 初始化 + agent 枚举 + 内存池 + 建队列）、import 31.65（该节点偏慢，a02r1n07 上为 17.9）、h2d 10.09、d2h 79.56、write 3.46。**HSA 路径固定开销 ≈ CDLL 19 + hs_init 44 ≈ 64 ms，与 HIP 路径（dlopen 71 + hipInit 12 ≈ 83 ms）相比只省约 20 ms；其余收益来自 c8 和 trim。**
+- `hs_init_timings()` C 接口已加入 `hsa_engine.cpp`（返回 hsa_init / iterate_agents / pools / kernarg alloc / queue_create 五段微秒），探针包装顺序有误（`_init` 被 `wrap(__init__)` 覆盖），内部拆分待下一轮修正后再测。- host_trim（去 pathlib/ast，来自 hperf 会话 `perf/patches/host_trim.py`）合并 A/B，作业 1509494（16 对 AB/BA，5 用例掩码差异全 0，original 254.98–259.38 ms）：
   - `hsa_c8`：candidate 均值 198.02 ms，median saved 52.73 ms，16/16。
   - **`hsa_c8_trim`：candidate 均值 180.99 ms，median saved 84.33 ms，16/16**——trim 在 HSA 之上再省约 17 ms。
   - 同期 hperf 会话作业 1509443/1508439 的独立数据：`trim` +36.33 ms（15/16）有效；`slg`（单独 slim）−70.94（0/16）、`s2g` −35.69（2/16）、`mhsa40` −1.10、`lin8` −6.86 均无效；`trim_slim` +34.65（16/16）有效，`trim_slim_all4` −67.76（0/16）无效。结论：**host 侧 trim 保留，kernel 补丁 s1g/s2g/mhsa40/lin8/all4 在 DCU 上全部拒绝**。
