@@ -107,6 +107,12 @@ python perf/local_bench/probe_import.py <patched_submission_dir>
 3. `hperf_all4` / `trim+slim+hperf_all4`（内核 direct-load 与特化）
 4. `perf2` / `trim+slim+perf2`（8×8 两层：br_post 线程利用率 + br_dil tiled；与 s1g 互斥）
 5. `s1x2+dil2t` / `trim+slim+s1x2+dil2t`（本机同钟对比里最好的 kernel 组合；与 `s1g`、`h8s1` 互斥，可与 `dil2t` 叠加）
+
+## BW 实测后的变化（2026-12-24）
+
+- DCU 同卡 A/B：`trim` 有效（中位 +36 ms），`slim` 在 `trim` 之上没有叠加收益，`s1g` / `s2g` / `mhsa40` / `lin8` 全部变慢或持平，以上候选不再进组合。完整数据与预算见 [`budget.md`](budget.md)。
+- `run_agent_candidates.py` 相应精简为 3 个还没在 DCU 上测过的候选：`s1x2`、`dil2t`、`s1x2+dil2t`（本地 400 张 `mask_diff=0`）。
+- 当前 BW 最好是 BW 会话的 `hsa_c8_trim`：180.99 ms ≈ 65.94×，Dice 0.687932。
 5. 若 `nofree` 在 BW 上确有收益，再考虑其它收尾项（`RTLD_NODELETE` 等 Linux 专属项需单独实测）。
 
 ## 5. 待办

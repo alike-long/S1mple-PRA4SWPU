@@ -62,16 +62,14 @@ def _trim_slim_s1x2_dil2t(s):
     return _trim_slim(_s1x2_dil2t(s))
 
 
+# BW-measured on 2026-12-24 (DCU same-card A/B, see perf/budget.md):
+#   trim +36 ms (kept by the BW session), slim adds nothing on top of trim,
+#   s1g / s2g / mhsa40 / lin8 all slower. Those arms are removed so a job only
+#   spends time on kernel changes that are still unmeasured on the DCU.
 CANDIDATES = [
-    ("trim", host_trim.patch_trim),
-    ("slim", slim_entry.patch_slim),
-    ("trim+slim", _trim_slim),
-    ("hperf_all4", _hperf_all4),
-    ("trim+slim+hperf_all4", _trim_slim_hperf4),
-    ("perf2", p2.patch_perf2),               # h8s1 + dil2t; mutex with s1g inside hperf_all4
-    ("trim+slim+perf2", _trim_slim_perf2),
-    ("s1x2+dil2t", _s1x2_dil2t),             # perf3: fewer barriers in every s1 layer
-    ("trim+slim+s1x2+dil2t", _trim_slim_s1x2_dil2t),
+    ("s1x2", p3.patch_s1x2),                  # perf3: fewer barriers in every s1 layer
+    ("dil2t", p2.patch_dil2t),                 # perf2: LDS-tiled dilated conv
+    ("s1x2+dil2t", _s1x2_dil2t),               # both (no shared dispatch point)
 ]
 
 if __name__ == "__main__":
