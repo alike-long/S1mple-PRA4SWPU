@@ -44,11 +44,12 @@ def _hperf_all4(s):
 
 
 def _trim_slim_hperf4(s):
-    return _hperf_all4(_trim_slim(s))
+    # kernel text must be inserted BEFORE slim drops the Q11_KERNEL_SRC literal from main.py
+    return _trim_slim(_hperf_all4(s))
 
 
 def _trim_slim_perf2(s):
-    return p2.patch_perf2(_trim_slim(s))
+    return _trim_slim(p2.patch_perf2(s))
 
 
 CANDIDATES = [
