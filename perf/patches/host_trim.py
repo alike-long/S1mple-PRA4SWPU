@@ -127,6 +127,9 @@ def _once(s, a, b):
 
 
 def patch_trim(src):
+    # Only the runtime entry module needs trimming; build-time sources (build_kernel.py etc.) pass through.
+    if "def read_nhw(" not in src or "def run_buffers(" not in src:
+        return src
     if "def _parse_npy_header" in src:
         return src
     s = _once(src, "from pathlib import Path\n", "")
@@ -182,7 +185,8 @@ def _load_src(zip_path):
         return z.read("submission/main.py").decode("utf8")
 
 
-def self_test(zip_path=os.environ.get("R15A_ZIP", "R15A.zip"), py=sys.executable):
+def self_test(zip_path=None, py=sys.executable):
+    zip_path = zip_path or os.environ.get("R15A_ZIP") or "R15A.zip"
     import ast
     import importlib.util
 

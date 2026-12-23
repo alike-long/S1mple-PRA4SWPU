@@ -1,4 +1,4 @@
-﻿"""hperf candidate patches for frozen R15A main.py (src->src, pure text patch, no numeric change).
+"""hperf candidate patches for frozen R15A main.py (src->src, pure text patch, no numeric change).
 
 Candidates (each a function src -> src, usable as compare_multi CANDIDATES entries):
   patch_trim    : host import slimming (pathlib/ast -> os/mini npy parser)
@@ -290,32 +290,30 @@ def _insert_kernels(s, text):
 
 
 def patch_s1g(src):
-    # build_kernel.py copy (no run_buffers): only insert the kernel text for the AOT rebuild
-    if "def run_buffers(" not in src:
-        return src if "conv3x3_s1_relu_g_kernel" in src else _insert_kernels(src, S1G_KERNEL)
     if "conv3x3_s1_relu_g_kernel" in src:
         return src
-    s = _once(src, '    k_s1 = acc.func(b"conv3x3_s1_relu_kernel")\n',
-              '    k_s1 = acc.func(b"conv3x3_s1_relu_kernel")\n'
-              '    k_s1g = acc.func(b"conv3x3_s1_relu_g_kernel")\n')
-    s = _once(s, '            acc.launch(\n                k_s1,\n                (tx * ty, (co + 15) // 16, nv),\n',
-              '            acc.launch(\n                k_s1g,\n                (tx * ty, (co + 15) // 16, nv),\n')
-    compile(s, "hperf_patched", "exec")
+    s = src
+    if "def run_buffers(" in s:
+        s = _once(s, '    k_s1 = acc.func(b"conv3x3_s1_relu_kernel")\n',
+                  '    k_s1 = acc.func(b"conv3x3_s1_relu_kernel")\n'
+                  '    k_s1g = acc.func(b"conv3x3_s1_relu_g_kernel")\n')
+        s = _once(s, '            acc.launch(\n                k_s1,\n                (tx * ty, (co + 15) // 16, nv),\n',
+                  '            acc.launch(\n                k_s1g,\n                (tx * ty, (co + 15) // 16, nv),\n')
+        compile(s, "hperf_patched", "exec")
     return _insert_kernels(s, S1G_KERNEL)
 
 
 def patch_s2g(src):
-    # build_kernel.py copy (no run_buffers): only insert the kernel text for the AOT rebuild
-    if "def run_buffers(" not in src:
-        return src if "conv3x3_s2_relu_g_kernel" in src else _insert_kernels(src, S2G_KERNEL)
     if "conv3x3_s2_relu_g_kernel" in src:
         return src
-    s = _once(src, '    k_s2 = acc.func(b"conv3x3_s2_relu_kernel")\n',
-              '    k_s2 = acc.func(b"conv3x3_s2_relu_kernel")\n'
-              '    k_s2g = acc.func(b"conv3x3_s2_relu_g_kernel")\n')
-    s = _once(s, '            acc.launch(\n                k_s2,\n                (tx * ty, (co + 15) // 16, nv),\n',
-              '            acc.launch(\n                k_s2g,\n                (tx * ty, (co + 15) // 16, nv),\n')
-    compile(s, "hperf_patched", "exec")
+    s = src
+    if "def run_buffers(" in s:
+        s = _once(s, '    k_s2 = acc.func(b"conv3x3_s2_relu_kernel")\n',
+                  '    k_s2 = acc.func(b"conv3x3_s2_relu_kernel")\n'
+                  '    k_s2g = acc.func(b"conv3x3_s2_relu_g_kernel")\n')
+        s = _once(s, '            acc.launch(\n                k_s2,\n                (tx * ty, (co + 15) // 16, nv),\n',
+                  '            acc.launch(\n                k_s2g,\n                (tx * ty, (co + 15) // 16, nv),\n')
+        compile(s, "hperf_patched", "exec")
     return _insert_kernels(s, S2G_KERNEL)
 
 
@@ -371,16 +369,15 @@ MHSA_NEW = '''            if heads == 4 and hd == 40 and b_tok == 64:
 
 
 def patch_mhsa40(src):
-    # build_kernel.py copy (no run_buffers): only insert the kernel text for the AOT rebuild
-    if "def run_buffers(" not in src:
-        return src if "mhsa_rel2d_hd40_kernel" in src else _insert_kernels(src, MHSA40_KERNEL)
     if "mhsa_rel2d_hd40_kernel" in src:
         return src
-    s = _once(src, '    k_mhsa = acc.func(b"mhsa_rel2d_kernel")\n',
-              '    k_mhsa = acc.func(b"mhsa_rel2d_kernel")\n'
-              '    k_mhsa40 = acc.func(b"mhsa_rel2d_hd40_kernel")\n')
-    s = _once(s, MHSA_OLD, MHSA_NEW)
-    compile(s, "hperf_patched", "exec")
+    s = src
+    if "def run_buffers(" in s:
+        s = _once(s, '    k_mhsa = acc.func(b"mhsa_rel2d_kernel")\n',
+                  '    k_mhsa = acc.func(b"mhsa_rel2d_kernel")\n'
+                  '    k_mhsa40 = acc.func(b"mhsa_rel2d_hd40_kernel")\n')
+        s = _once(s, MHSA_OLD, MHSA_NEW)
+        compile(s, "hperf_patched", "exec")
     return _insert_kernels(s, MHSA40_KERNEL)
 
 
@@ -493,27 +490,27 @@ RES_NEW = '''            if b_tok == 64 and c5 % 32 == 0:
 
 
 def patch_lin8(src):
-    # build_kernel.py copy (no run_buffers): only insert the kernel text for the AOT rebuild
-    if "def run_buffers(" not in src:
-        return src if "conv1x1_linear8_kernel" in src else _insert_kernels(src, LIN8_KERNEL)
     if "conv1x1_linear8_kernel" in src:
         return src
-    s = _once(src, '    k_lin = acc.func(b"conv1x1_linear_kernel")\n',
-              '    k_lin = acc.func(b"conv1x1_linear_kernel")\n'
-              '    k_lin8 = acc.func(b"conv1x1_linear8_kernel")\n'
-              '    k_res8 = acc.func(b"conv1x1_res_relu8_kernel")\n')
-    s = _once(s, LIN_OLD, LIN_NEW)
-    s = _once(s, RES_OLD, RES_NEW)
-    compile(s, "hperf_patched", "exec")
+    s = src
+    if "def run_buffers(" in s:
+        s = _once(s, '    k_lin = acc.func(b"conv1x1_linear_kernel")\n',
+                  '    k_lin = acc.func(b"conv1x1_linear_kernel")\n'
+                  '    k_lin8 = acc.func(b"conv1x1_linear8_kernel")\n'
+                  '    k_res8 = acc.func(b"conv1x1_res_relu8_kernel")\n')
+        s = _once(s, LIN_OLD, LIN_NEW)
+        s = _once(s, RES_OLD, RES_NEW)
+        compile(s, "hperf_patched", "exec")
     return _insert_kernels(s, LIN8_KERNEL)
 
 
-def load_r15a_src(zip_path=os.environ.get("R15A_ZIP", "R15A.zip")):
+def load_r15a_src(zip_path=None, member="submission/main.py"):
+    zip_path = zip_path or os.environ.get("R15A_ZIP") or "R15A.zip"
     raw = open(zip_path, "rb").read()
     if hashlib.sha256(raw).hexdigest() != R15A_SHA:
         raise ValueError("wrong frozen R15A.zip")
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
-        return z.read("submission/main.py").decode("utf8")
+        return z.read(member).decode("utf8")
 
 
 def self_test():
@@ -616,35 +613,9 @@ def self_test():
         assert seen == exp, (ih, iw)
     print("s2g thread-map/tile formula parity: OK")
 
-    # --- full fp32 reference: original-style vs new-style accumulation on random tensors ---
-    def conv_ref(inp, wgt, bias, co, ci, stride):
-        # scalar reference implementing the ORIGINAL kernel formula (sum += (((a0*w0 + a1*w1)+...)+a8*w8))
-        n, h, w = inp.shape[0], inp.shape[1] // ci, inp.shape[2]
-        oh, ow = (h // 2, w // 2) if stride == 2 else (h, w)
-        out = np.zeros((n, co, oh, ow), np.float32)
-        for b in range(n):
-            for oc in range(co):
-                for oy in range(oh):
-                    for ox in range(ow):
-                        s = np.float32(bias[oc]) if oc < co else np.float32(0)
-                        for ic in range(ci):
-                            for k in range(4):  # oc+k style not used here; plain per-oc
-                                pass
-                            a = [np.float32(0)] * 9
-                            for ky in range(3):
-                                for kx in range(3):
-                                    yy = stride * oy + ky - 1
-                                    xx = stride * ox + kx - 1
-                                    if 0 <= yy < h and 0 <= xx < w:
-                                        a[ky * 3 + kx] = np.float32(inp[b, ic, yy, xx])
-                            t = np.float32(a[0] * np.float32(wgt[oc, ic, 0]))
-                            for k in range(1, 9):
-                                t = np.float32(t + np.float32(a[k] * np.float32(wgt[oc, ic, k])))
-                            s = np.float32(s + t)
-                        out[b, oc, oy, ox] = max(s, np.float32(0))
-        return out
-    # (formula-level parity above already validates that new kernels see the same 3x3 / 5x5 windows
-    #  in the same order; accumulation expression text is identical to the frozen kernel.)
+    # formula-level parity above shows the new kernels read the same 3x3 / 5x5 windows in the
+    # same order; accumulation expression text is identical to the frozen kernel.
+    # GPU end-to-end mask equality is covered by the BW harness (compare_multi) and local CUDA bench.
 
     # --- patches apply & compile, anchors unique, idempotent ---
     for name, fn in (("trim", host_trim.patch_trim), ("s1g", patch_s1g), ("s2g", patch_s2g),
@@ -663,6 +634,22 @@ def self_test():
     assert comb.count("conv3x3_s1_relu_g_kernel") >= 1
     compile(comb, "combo", "exec")
     print("combined patch OK  bytes %d" % len(comb))
+
+    # --- build-time source (build_kernel.py holds its own copy of Q11_KERNEL_SRC):
+    # kernel-source patches must inject the new kernels there too, launch edits stay main-only.
+    bk = load_r15a_src(member="submission/build_kernel.py")
+    assert "def run_buffers(" not in bk
+    bcomb = bk
+    for fn in (host_trim.patch_trim, patch_lin8, patch_mhsa40, patch_s2g, patch_s1g):
+        bcomb = fn(bcomb)
+    assert host_trim.patch_trim(bk) == bk, "trim must not touch build_kernel.py"
+    for k in ("conv3x3_s1_relu_g_kernel", "conv3x3_s2_relu_g_kernel",
+              "mhsa_rel2d_hd40_kernel", "conv1x1_linear8_kernel", "conv1x1_res_relu8_kernel"):
+        assert k in bcomb, k
+    for fn in (patch_lin8, patch_mhsa40, patch_s2g, patch_s1g):
+        assert fn(bcomb) == bcomb, "not idempotent on build_kernel"
+    compile(bcomb, "build_kernel_patched", "exec")
+    print("build_kernel injection OK  bytes %d -> %d" % (len(bk), len(bcomb)))
 
 
 if __name__ == "__main__":
