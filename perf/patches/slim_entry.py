@@ -27,7 +27,8 @@ def _once(s, a, b):
 
 
 def patch_drop_kernel_literal(src):
-    if "Q11_KERNEL_SRC" not in src:
+    # build_kernel.py needs its KERNEL_SRC, and non-main sources may lack the anchor: only touch main.py
+    if "def run_buffers(" not in src or "Q11_KERNEL_SRC" not in src:
         return src
     i = src.index(ANCHOR_LIT)
     close = src.index('\n"""\n', i) + len('\n"""\n')

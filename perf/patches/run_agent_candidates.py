@@ -1,0 +1,70 @@
+"""BW A/B runner for the host+kernel candidates produced by the local RTX 4060 validation bench.
+
+Thin wrapper around speed/next/compare_multi.py: every candidate is a source->source patcher
+applied by compare_multi.build_arm to BOTH main.py and build_kernel.py, then device.bin is
+rebuilt on the BW node with `build_kernel.py hip`. All patchers here are dual-mode:
+  - main.py        : dispatch/host edits (+ kernel text)
+  - build_kernel.py: kernel text only (slim/trim leave it untouched)
+
+Usage:
+    python -I -B run_agent_candidates.py R15A.zip /path/to/data.npy new-report.json
+(on BW node, with compare_multi.py reachable via ../next or same dir; R15A_ZIP not needed here)
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+_ALT = os.path.normpath(os.path.join(HERE, "..", "next"))
+if not os.path.exists(os.path.join(HERE, "compare_multi.py")) and os.path.isdir(_ALT):
+    sys.path.insert(0, _ALT)
+
+try:
+    import compare_multi as cm  # noqa: E402
+except ImportError:  # offline dry-run / local compose checks don't need the BW harness
+    cm = None
+import host_trim  # noqa: E402
+import perf2_kernels as p2  # noqa: E402
+import slim_entry  # noqa: E402
+try:  # hperf_patches (sibling session) may live in speed/hperf/ or alongside this file
+    import hperf_patches as hp  # noqa: E402
+except ImportError:  # pragma: no cover
+    sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "..", "speed", "hperf")))
+    import hperf_patches as hp  # noqa: E402
+
+
+def _trim_slim(s):
+    return slim_entry.patch_slim(host_trim.patch_trim(s))
+
+
+def _hperf_all4(s):
+    for f in (hp.patch_s1g, hp.patch_s2g, hp.patch_mhsa40, hp.patch_lin8):
+        s = f(s)
+    return s
+
+
+def _trim_slim_hperf4(s):
+    return _hperf_all4(_trim_slim(s))
+
+
+def _trim_slim_perf2(s):
+    return p2.patch_perf2(_trim_slim(s))
+
+
+CANDIDATES = [
+    ("trim", host_trim.patch_trim),
+    ("slim", slim_entry.patch_slim),
+    ("trim+slim", _trim_slim),
+    ("hperf_all4", _hperf_all4),
+    ("trim+slim+hperf_all4", _trim_slim_hperf4),
+    ("perf2", p2.patch_perf2),               # h8s1 + dil2t; mutex with s1g inside hperf_all4
+    ("trim+slim+perf2", _trim_slim_perf2),
+]
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        raise SystemExit("run_agent_candidates.py R15A.zip official/data.npy new-report.json")
+    if cm is None:
+        raise SystemExit("compare_multi.py not found (run on the BW node next to speed/next)")
+    cm.CANDIDATES = list(CANDIDATES)
+    cm.run(*sys.argv[1:])
