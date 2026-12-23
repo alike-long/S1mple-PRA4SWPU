@@ -377,7 +377,39 @@ def patch_hsa(src):
 def patch_hsa_c8(src):
     return patch_c8(patch_hsa(src))
 
-CANDIDATES = [("hsa", patch_hsa), ("hsa_c8", patch_hsa_c8)]
+def patch_drop_kernel_literal(src):
+    if "def run_buffers(" not in src or "Q11_KERNEL_SRC" not in src:
+        return src
+    anchor = 'Q11_KERNEL_SRC = r"""'
+    i = src.index(anchor)
+    close = src.index('\n"""\n', i) + len('\n"""\n')
+    head, rest = src[:i], src[close:]
+    line = 'KERNEL_SRC = Q11_KERNEL_SRC\n'
+    k = rest.index(line)
+    rest = rest[:k] + 'KERNEL_SRC = ""\n' + rest[k + len(line):]
+    out = head + rest
+    compile(out, "slim_main", "exec")
+    return out
+
+def patch_nofree(src):
+    old = "    finally:\n        acc.free(slab)\n"
+    new = "    finally:\n        pass\n"
+    if old not in src:
+        return src
+    return once(src, old, new)
+
+def patch_hsa_c8_slim(src):
+    return patch_drop_kernel_literal(patch_hsa_c8(src))
+
+def patch_hsa_c8_nofree(src):
+    return patch_nofree(patch_hsa_c8(src))
+
+def patch_hsa_c8_slim_nofree(src):
+    return patch_nofree(patch_drop_kernel_literal(patch_hsa_c8(src)))
+
+CANDIDATES = [("hsa_c8", patch_hsa_c8), ("hsa_c8_slim", patch_hsa_c8_slim),
+              ("hsa_c8_nofree", patch_hsa_c8_nofree),
+              ("hsa_c8_slim_nofree", patch_hsa_c8_slim_nofree)]
 
 def run(archive, data, report):
     import numpy as np
@@ -406,7 +438,7 @@ def run(archive, data, report):
         with tempfile.TemporaryDirectory(prefix="r15-ab-") as tmp:
             work = Path(tmp)
             def build_arm(name, patcher):
-                needs_hsa = patcher in (patch_hsa, patch_hsa_c8)
+                needs_hsa = patcher is not None
                 root = work / name
                 for member, payload in sorted(raw.items()):
                     dst = root / member; dst.parent.mkdir(parents=True, exist_ok=True)

@@ -75,6 +75,7 @@ static hsa_status_t cb_symbol(hsa_executable_t exec, hsa_executable_symbol_t sym
 static void wait_last() {
     if (g_pending) {
         hsa_signal_wait_scacquire(g_last_sig, HSA_SIGNAL_CONDITION_LT, 1, UINT64_MAX, HSA_WAIT_STATE_BLOCKED);
+        hsa_signal_destroy(g_last_sig);
         g_pending = false;
     }
 }
@@ -180,11 +181,15 @@ extern "C" int hs_launch(unsigned long long kobj, unsigned int gx, unsigned int 
     hsa_kernel_dispatch_packet_t* p = ((hsa_kernel_dispatch_packet_t*)g_q->base_address) + slot;
     unsigned char* kslot = g_kring + (size_t)(g_kcounter & (KSLOTS - 1)) * KSLOT_BYTES;
     g_kcounter++;
+    memset(kslot, 0, KSLOT_BYTES);
     memcpy(kslot, kargs, ksize);
     memset(p, 0, sizeof(*p));
     p->setup = 3;
     p->workgroup_size_x = (uint16_t)bx; p->workgroup_size_y = (uint16_t)by; p->workgroup_size_z = (uint16_t)bz;
-    p->grid_size_x = gx; p->grid_size_y = gy; p->grid_size_z = gz;
+    // HIP gridDim = workgroup counts; HSA AQL grid_size = total work-items per dimension.
+    p->grid_size_x = (uint32_t)((uint64_t)gx * bx);
+    p->grid_size_y = (uint32_t)((uint64_t)gy * by);
+    p->grid_size_z = (uint32_t)((uint64_t)gz * bz);
     p->private_segment_size = priv_seg;
     p->group_segment_size = group_seg;
     p->kernel_object = kobj;

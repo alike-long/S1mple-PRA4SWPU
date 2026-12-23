@@ -8,6 +8,7 @@
 | --- | ---: | ---: | ---: | ---: |
 | E00 | 11.935051 | 1.00× | 0.434674 | — |
 | R15A（拟提交） | 0.276095 | 43.23× | 0.687932 | 0.695254 |
+| R15A + HSA + c8（本次 A/B 实测，待独立正式计时） | 0.192649 | **61.95×** | 0.687932 | 0.695254 |
 
 目标：同卡端到端 ≤ 0.11935 s（100×）与 Dice 0.80；两者目前均未达到。
 
@@ -46,17 +47,27 @@
 - OC4（卷积双缓冲，作业 1508021）：掩码一致但 paired saved 中位数 +1.74 ms（5/8），按标准拒绝。
 - accuracy-run02（aux_distance 辅助头，本地短训）：baseline 0.679916 / control 0.679649 / aux_distance 0.679640，无提升。
 
-## HSA 直连原型（进行中）
+## HSA 直连引擎（已通过 A/B，当前最好）
 
 - `hsa_engine.cpp`：纯 C ABI 的 `libhsa-runtime64` 引擎（`hsa_init`/agent/queue/pool 枚举、`hsa_executable_load_agent_code_object`、symbol 遍历匹配 `.kd`、`hsa_amd_memory_pool_allocate`、AQL kernel dispatch packet 手写、doorbell 提交、completion signal、kernarg 环形槽）。
 - 采用原因：`libamdhip64.so` dlopen ≈ 64–71 ms，`libhsa-runtime64.so` ≈ 14.8 ms，可望省 ~50 ms。
-- 已验证：初始化、加载 `device.bin`、符号枚举（12 个 `.kd` kernel）、kernarg 布局与 ELF note 元数据（`.kernarg_segment_size`、逐参数 offset）一致。
-- 未解决：直接运行完整前向得到非有限值（`err_flag != 0`），`hsa_smoke.py` 用于定位是 `hsa_memory_copy`、AQL header 还是 launch 细节问题。
+- 根因修复（作业 1508616）：AQL 的 `grid_size_x/y/z` 是总 work-item 数而非 HIP workgroup 数，且最初误用 `uint16_t` 截断大网格；改为 `uint32_t(gx * bx)` 并清零 kernarg 槽后，`hsa` 与 `hsa_c8` 在 5 个验证用例上 `validation_differing_pixels` 全部为 0：
+  - `hsa`：16/16 对更快，paired saved 中位数 **56.70 ms**（original 258.21 ms → candidate 204.45 ms）。
+  - `hsa_c8`：16/16 对更快，paired saved 中位数 **68.02 ms**（original 255.70 ms → candidate 192.76 ms）。
 - `main.py` 侧 `FastHSA` 类 duck-type 替代 `DirectAccelerator`，打包 `libhsa_engine.so` 随包发布，失败可回退 HIP。
+- 复验作业 1508640（同卡 16 对）：`hsa_c8` 仍 16/16 更快，median saved 61.56 ms（original 266.07 → candidate 208.42 ms，节点/时段波动）。
+- 组合 A/B 作业 1508659（16 对 AB/BA，5 用例掩码差异全 0）：
+  - `hsa_c8`：candidate 均值 193.42 ms，median saved 68.74 ms，16/16。
+  - `hsa_c8_slim`：candidate 均值 193.77 ms，median saved 68.62 ms，16/16。
+  - `hsa_c8_nofree`：candidate 均值 193.94 ms，median saved 66.75 ms，16/16。
+  - `hsa_c8_slim_nofree`：candidate 均值 192.65 ms，median saved 68.98 ms，16/16。
+  - 结论：Linux 上 slim（删 `Q11_KERNEL_SRC` 字面量）与 nofree 的增量都在 ±1 ms 噪声内；保留 `hsa_c8` 即可，`hsa_c8_slim_nofree` 作为候选备选。
+- 当前最好绝对均值 **192.65 ms**（完整独立进程，含解释器启动/import/推理/写盘），相对 E00 均值 11.935051 s = **61.95×**；较 R15A 公开 276.095 ms 节省约 68 ms（跨作业估算 ~57×，以独立正式计时为准）。100× 尚差 ~73 ms；Dice 0.80 仍无已验证路径（当前 0.687932 / 0.695254）。
 
 ## 文件
 
-- `scripts/r15a_perf/compare_multi.py`：R15A 冻结包候选 A/B 运行器（含 c8 内核源码与 hsa/hsa_c8 补丁）。
+- `scripts/r15a_perf/compare_multi.py`：R15A 冻结包候选 A/B 运行器（含 c8 内核源码与 hsa/hsa_c8/hsa_c8_slim/hsa_c8_nofree/hsa_c8_slim_nofree 补丁）。
 - `scripts/r15a_perf/hsa_engine.cpp` / `hsa_smoke.py` / `run_smoke.slurm`：HSA 直连引擎与最小自检。
+- `scripts/r15a_perf/q17probe.py` / `run_probe.slurm`：`hsa_c8` 阶段耗时诊断（import / hsa_init / malloc / h2d / launch / d2h 等）。
 - `scripts/r15a_perf/run_bw.slurm`：单卡短测作业模板（`--gres=dcu:1 --cpus-per-task=4 --mem=14G --time=00:08:00`，partition `hx1hdnormal`）。
 - 复现命令：`sbatch run_bw.slurm <R15A.zip> <data.npy>`，输出 `r15-ab2-<job>.json`。
