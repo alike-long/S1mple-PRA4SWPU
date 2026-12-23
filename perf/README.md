@@ -1,0 +1,104 @@
+# 高性能线：R15A 冲刺 100× 的 host / kernel 优化与本地验证工具
+
+> 2026-12-23 晚 · 数据来自 BW 阶段探针与本机 RTX 4060 本地复现，**本地数字只用于相对比较，正式计时以 BW 作业为准**。
+> 本目录只放代码与脱敏记录；权重包、device.bin、数据与原始日志不入库（见仓库 `.gitignore`）。
+
+## 1. 现状（起点）
+
+| 项 | 数值 |
+| --- | --- |
+| 基线 R15A（同卡端到端） | 0.276095 s = 43.23×（目标 100× ≈ 0.11935 s） |
+| 精度 | Dice 0.687932（后 320），160 张 0.695254 |
+| BW 阶段探针（作业 1508063，单次约 276 ms） | python 启动 ~16 ms；`import main` ~48–64 ms；`DirectAccelerator` 初始化 ~85 ms（其中 `find_lib_cdll` 加载 libamdhip64 ~70 ms）；`malloc` ~15 ms；`run_buffers` ~126 ms（其中 `d2h` 等待 GPU 完成 ~92 ms）；余下为退出/收尾 |
+
+结论：要摸 100×，必须同时砍 **固定 host 开销**（import、库加载、分配、退出）和 **GPU 内核时间**（约 92–126 ms）。
+
+## 2. 本轮候选补丁（`perf/patches/`）
+
+所有补丁都是 `src -> src` 的纯文本替换，不改变任何数值路径；在本地 CUDA 上**逐像素校验 mask 完全一致（diff = 0）**后才值得占 BW 作业。
+
+| 补丁 | 函数 | 内容 | 本地效果（RTX 4060 / Windows Py3.9） |
+| --- | --- | --- | --- |
+| `host_trim.py` | `patch_trim` | 去掉 `import main` 时的两个重 import：`pathlib`（连带 fnmatch/re/urllib/ipaddress）与 `ast`（换迷你 NPY header 解析 + `os.path`） | `import main` 79→48 ms（本机）；BW Linux 预估省 12–18 ms |
+| `slim_entry.py` | `patch_drop_kernel_literal` | `main.py` 内嵌的 ~30 KB 内核源码字符串 `Q11_KERNEL_SRC` 在 AOT（有 device.bin）路径下**从不被读取**；删掉后模块 44.5→23.3 KB，解析/编译更快 | 叠加 trim 后再省 ~7 ms（本机 `import main` 48→41 ms） |
+| `slim_entry.py` | `patch_nofree` | 去掉结尾 `acc.free(slab)`：411 MB 显存显式释放改由进程退出回收 | 本机 Windows（WDDM）`main()` 降 ~100 ms+；**Linux/HIP 上收益未知，需 BW A/B**；mask diff=0 |
+| `hperf_patches.py` | `patch_s1g` / `patch_s2g` | 3×3 s1 / s2 ReLU：去 `__syncthreads()` 的共享内存 tiling，改 direct-load（线程映射、每输出累加顺序与原 kernel 一模一样） | 本机 4060 上略慢（direct-load 不吃香），BW 上是否更快以 A/B 为准 |
+| `hperf_patches.py` | `patch_mhsa40` | 4 头 hd=40 特化：`q_vec/acc_v` 常驻 VGPR（去掉 528B scratch spill），K/V 驻 LDS | 本机 mask diff=0 |
+| `hperf_patches.py` | `patch_lin8` | 1×1 qkv / res 变体：每线程 8 个输出通道（复用输入 8 次） | 本机 mask diff=0 |
+
+组合顺序：`s1g/s2g/mhsa40/lin8` 先做（改动 `main.py` 内核文本与 `build_kernel.py`），再 `trim`，最后 `slim`。`validate_patches.py` 已按此顺序固化。
+
+### 明确没采用的
+
+- `os._exit(0)` 直接跳 teardown：本机可省 ~50 ms，但不符合"`main` 正常返回、输出关闭、进程自行退出"的字面要求，未纳入任何候选。
+- FP16/BF16 计算、改阈值：会改 mask（前期试过 FP16 有数百像素差异），属于改精度模型，不属于本轮"等价加速"。
+
+## 3. 本地 CUDA 验证台（`perf/local_bench/`）
+
+把 R15A 的 `device.bin` 用 NVRTC 在本地 NVIDIA 卡现编（torch 自带 nvrtc，跳过 `.alt` 变体 dll），就能在几百毫秒级地真跑完整模型，做 **逐像素 mask 比对 + 逐层 CUDA-event 计时**，不用占 BW 作业。
+
+```powershell
+# 0) 准备输入（官方 400 张顺序：seed 20261222 打乱 1200..1599）与标签
+python perf/local_bench/bench.py make-input data.npy input400.npy
+python perf/local_bench/bench.py slice-labels label.npy label400.npy
+
+# 1) 给冻结 R15A 的 submission 副本编本地 CUDA device.bin
+python perf/local_bench/build_cuda.py <orig_submission_dir>
+
+# 2) 基准：跑 400 张、输出 mask、算 Dice
+python perf/local_bench/bench.py time <orig_submission_dir> input400.npy out_orig400.npy --repeats 3
+python perf/local_bench/bench.py dice out_orig400.npy label400.npy
+
+# 3) 候选补丁端到端校验（自动编 device.bin、跑 3 次、逐像素比对）
+python perf/local_bench/validate_patches.py <orig_submission_dir> input400.npy out_orig400.npy `
+    --sets s1g s2g mhsa40 lin8 hperf_all4 trim slim trim+slim trim+slim+hperf_all4
+
+# 4) 逐层内核计时
+python perf/local_bench/profile_kernels.py <orig_submission_dir> input400.npy out_prof.npy
+
+# 5) import 开销
+python perf/local_bench/probe_import.py <patched_submission_dir>
+```
+
+### 本地验证结果（RTX 4060 Laptop，400 张，mask 比对基准 = 原版本地输出）
+
+| 集合 | mask_diff | 说明 |
+| --- | --- | --- |
+| `s1g` / `s2g` / `mhsa40` / `lin8` | 0 | 各自单独真跑通过 |
+| `hperf_all4` | 0 | 4 个内核补丁全叠 |
+| `trim` / `slim` / `trim+slim` | 0 | host 侧补丁 |
+| `trim+slim+hperf_all4` | 0 | 全叠 |
+
+（本地 Dice（1200–1599, seed 20261222）原版 0.699589；与 BW 的 0.687932 的差别来自 CUDA/HIP 浮点舍入，仅作本地参考。）
+
+### 本地逐层内核时间（原版 R15A，400 张，合计 203.7 ms）
+
+| 层 / kernel | ms | 占比 |
+| --- | ---: | ---: |
+| s1 conv 全部 14 层（`conv3x3_s1_relu_kernel` ×70 次调用） | 132.4 | 65% |
+| ├ ci=16 h=128 co=16（enc1_1+dec1_1） | 23.5 | |
+| ├ ci=32 h=64 co=32（enc2_1+dec2_1） | 18.7 | |
+| ├ ci=64 h=32 co=64（enc3_1+dec3_1） | 18.0 | |
+| ├ ci=24 h=128 co=16（dec1_0） | 15.2 | |
+| ├ ci=48 h=64 co=32（dec2_0） | 12.5 | |
+| ├ ci=96 h=16 co=96 / ci=96 h=32 co=64 / ci=160 h=8 / ci=144 h=16 / ci=4 h=128 | 4.3–12.3 | |
+| s2 conv（4 层 ×5 batch） | 26.9 | 13% |
+| dil2（8×8 扩张卷积） | 19.1 | 9% |
+| upsample（`ps_up_tiled` ×20） | 6.9 | 3% |
+| qkv（1×1 linear） | 5.5 | 3% |
+| mhsa / head / res / attr / prep / unpack | 11.5 | 6% |
+
+模型总计算量约 231 GMAC（0.46 TFLOP / 400 张）；BW 若内核 93 ms 完成 → 有效 ~5 TFLOP/s，说明内核层仍有优化空间，s1 conv 是大头。
+
+## 4. 建议的 BW A/B 顺序
+
+1. `trim`（风险最低，纯 import 裁剪）
+2. `trim+slim`（再叠 30KB 字面量裁剪 + 去 free；`nofree` 收益为 Linux 未知量，值得单独看）
+3. `hperf_all4` / `trim+slim+hperf_all4`（内核 direct-load 与特化）
+4. 若 `nofree` 在 BW 上确有收益，再考虑其它收尾项（`RTLD_NODELETE` 等 Linux 专属项需单独实测）。
+
+## 5. 待办
+
+- [ ] `trim` / `slim` / `hperf_all4` 的 BW 8 对 AB/BA 实测（`speed/hperf/run_hperf.py` 或 `speed/next/compare_multi.py` 队列）。
+- [ ] 全量 BW 逐层内核数据出来后定下一步：若 s1 仍是绝对大头，做 s1 的 2×2/4×4 寄存器分块 + float4 向量化（严格保持累加顺序）或 upsample→dec0 融合、head 融合。
+- [ ] HSA 直连（绕开 70 ms libamdhip64 加载）在另一条线进行中，与上面 host 裁剪叠加后才是最终端到端收益。
