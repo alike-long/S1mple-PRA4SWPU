@@ -53,18 +53,18 @@ def main():
     REC["perk_mode"] = PERK
     _names = {}
     _of = F.func
-    def _func(name):
-        k = _of(name)
+    def _func(self, name):
+        k = _of(self, name)
         try: _names[k.value] = name.decode()
         except Exception: pass
         return k
     F.func = _func
     _ol = F.launch
-    def _launch(fn, grid, block, args):
+    def _launch(self, fn, grid, block, args):
         t = time.perf_counter_ns()
-        r = _ol(fn, grid, block, args)
+        r = _ol(self, fn, grid, block, args)
         if PERK:
-            F.sync()
+            self.sync()
             nm = _names.get(fn.value if hasattr(fn, "value") else int(fn), "?")
             d = REC.setdefault("per_kernel", {}); e = d.setdefault(nm, [0, 0])
             e[0] += time.perf_counter_ns() - t; e[1] += 1

@@ -12,6 +12,7 @@
 #define KSLOT_BYTES 128
 
 static hsa_agent_t g_gpu;
+static hsa_agent_t g_cpu;
 static hsa_queue_t* g_q = nullptr;
 static hsa_executable_t g_exec;
 static hsa_amd_memory_pool_t g_vram;
